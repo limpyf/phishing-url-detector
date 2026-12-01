@@ -12,6 +12,7 @@ phishing-url-detector/
 │       ├── model_comparison.png     # Metric comparison bar chart
 │       ├── precision_recall_curve.png
 │       └── roc_curve_comparison.png
+│   └── screenshots/                 # CLI screenshots used in README
 ├── data/
 │   ├── raw/
 │   │   ├── .gitkeep
@@ -26,7 +27,8 @@ phishing-url-detector/
 ├── models/
 │   ├── .gitkeep
 │   ├── baseline.joblib             # Serialized dummy baseline model (ignored)
-│   ├── best_model.joblib           # Copy of the best classifier (XGBoost) (ignored)
+│   ├── best_model.joblib           # Copy of the model chosen by cross-validation (ignored)
+│   ├── best_model_name.txt         # Name of the chosen model (ignored)
 │   ├── logistic_regression.joblib  # Serialized Logistic Regression model (ignored)
 │   ├── random_forest.joblib        # Serialized Random Forest classifier (ignored)
 │   ├── scaler.joblib               # Fitted StandardScaler object (ignored)
@@ -35,13 +37,17 @@ phishing-url-detector/
 │   └── experiments/
 │       └── benchmark_summary.md    # Experiment history and developer notes
 ├── src/
+│   ├── __init__.py                 # Makes src an importable package
 │   ├── evaluate.py                 # Core evaluation, metrics, and plotting script
 │   ├── feature_engineering.py      # Lexical and keyword URL feature extraction
 │   ├── predict.py                  # Live URL inference script & CLI utility
 │   ├── preprocessing.py            # Dataset cleaning, inversion, and scaling logic
-│   ├── train.py                    # Training script for all 4 models
+│   ├── train.py                    # Training + cross-validation model selection
 │   └── utils.py                    # File paths and folder management utilities
+├── tests/
+│   └── test_feature_engineering.py # Unit tests (pytest)
 ├── .gitignore                      # Specified exclusions for large data/model files
+├── pytest.ini                      # pytest configuration
 ├── README.md                       # Main portfolio landing page
-└── requirements.txt                # Production dependency list
+└── requirements.txt                # Dependency list
 ```

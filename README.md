@@ -1,28 +1,35 @@
 # 🛡️ Phishing URL Detector
 
+Machine-learning classifier that flags phishing URLs using only the URL string (16 handcrafted lexical features), trained on the PhiUSIIL dataset. Team project at Collegium Da Vinci, Poznań.
+
+**Authors:** Maksim Koval, Denys Burka
+
 ---
 
 ## 💼 Business Impact & Motivation
 
-Phishing is one of the most common vectors for initial enterprise security breaches, accounting for billions of dollars in annual losses. 
+Phishing is one of the most common initial access vectors in security incidents.
 
 ### Why Lexical Phishing Detection Matters:
 * **Zero-Day Protection:** Traditional systems rely on static blacklists (e.g., Google Safe Browsing, PhishTank). While effective for known threats, they are blind to newly registered domain names. Machine learning detects structural and lexical patterns, identifying suspicious URLs *before* they are reported.
 * **Privacy-First Design:** By classifying URLs strictly based on their text string, this system does not require fetching the target website's content. This prevents leaking user browsing details, reduces network overhead, and prevents local execution of malicious scripts during inspection.
-* **Low Latency & Scalability:** With an XGBoost model footprint of only **203 KB**, predictions execute in sub-milliseconds on local CPUs. This makes the detector perfect for high-throughput gateway proxies, firewall filters, browser extensions, or edge networks.
+* **Low Latency:** The models are small (XGBoost ~200 KB) and a prediction needs only string operations, so the approach could be used as one signal in a proxy, mail filter or browser extension.
 
 ### Key Limitations:
 * **Link Shorteners:** Lexical detectors cannot identify the destination of obfuscated links (e.g., `bit.ly/xxxx`). In production, this detector should be combined with a recursive redirect resolver.
-* **Adversarial Evading:** Sophisticated attackers alter URL structures to bypass lexical filters. A robust defense-in-depth architecture must combine this classifier with domain reputation checks (WHOIS) and active page content scanners.
+* **Adversarial Evasion:** Attackers can change URL structure to bypass lexical filters. In practice this classifier should be combined with domain reputation (WHOIS age, threat intel feeds) and page content analysis.
+* **Dataset bias:** In PhiUSIIL, legitimate URLs are homepages only: **100%** of them use HTTPS and **0%** contain a path after the domain (median length 27 chars). Among phishing URLs, only 49% use HTTPS and 28% contain a path (median 34, mean 46 chars). The model can therefore learn shortcuts such as "HTTP → phishing" or "long URL with a path → phishing" and flags legitimate deep links (see [Known false positives](#-known-false-positives)). The metrics below describe performance on this dataset, not on real-world traffic.
 
 ---
 
 ## 📊 Dataset Overview
 
 This system is trained on the **PhiUSIIL Phishing URL Dataset** (UCI Machine Learning Repository).
-* **Total Samples:** 235,795 URLs
+* **Total Samples:** 235,795 URLs (235,370 after removing duplicate URLs)
 * **Class Balance:** 134,850 Legitimate URLs (57.19%) vs. 100,945 Phishing URLs (42.81%)
 * **Label Encoding:** Legitimate = `0`, Phishing = `1` (labels are inverted in preprocessing from the raw dataset to match standard threat detection conventions).
+
+* **Download:** [UCI Machine Learning Repository](https://archive.ics.uci.edu/dataset/967/phiusiil+phishing+url+dataset)
 
 See [DATASET_DESCRIPTION.md](docs/DATASET_DESCRIPTION.md) for details on target label alignment and attributes.
 
@@ -30,16 +37,24 @@ See [DATASET_DESCRIPTION.md](docs/DATASET_DESCRIPTION.md) for details on target 
 
 ## 🏗️ Pipeline Architecture
 
-The end-to-end Machine Learning pipeline follows a standard production-grade flow:
+```mermaid
+flowchart LR
+    A[Raw CSV<br/>data/raw] --> B[Cleaning<br/>dedup URLs, invert labels]
+    B --> C[Feature extraction<br/>16 features]
+    C --> D[Stratified split<br/>80/20]
+    D --> E[StandardScaler<br/>fit on train]
+    E --> F[4 models<br/>5-fold CV on train]
+    F --> G[Best model<br/>by CV F1]
+    G --> H[Evaluation<br/>on test set]
+    G --> I[Prediction CLI]
+```
 
-![Pipeline Architecture](assets/architecture_diagram.svg)
-
-1. **Ingestion:** Loading and cleaning raw CSV data from `data/raw/`.
+1. **Ingestion & cleaning:** Loading the raw CSV from `data/raw/`, removing missing values and duplicate URLs (so the same URL cannot appear in both train and test).
 2. **Feature Extraction:** Handcrafting a 16-dimensional feature vector from the URL.
 3. **Preprocessing:** Scaling numerical variables using a fitted `StandardScaler` saved to `models/scaler.joblib`.
 4. **Training:** Training and saving four classifiers (Baseline, Logistic Regression, Random Forest, XGBoost) to `models/`.
-5. **Evaluation:** Building confusion matrices, ROC/PR curves, and printing a tabular benchmark summary.
-6. **Serialization:** Picking the top model and saving it as `models/best_model.joblib`.
+5. **Model selection:** Choosing the best model by 5-fold cross-validation F1 on the **training set only** and saving it as `models/best_model.joblib`.
+6. **Evaluation:** Confusion matrices, ROC/PR curves and a benchmark table on the held-out test set.
 7. **Prediction CLI:** Running live predictions via terminal.
 
 ---
@@ -64,16 +79,26 @@ A raw URL string is converted into a 16-dimensional vector consisting of:
 
 ## 🧪 Model Training & Experiments
 
-We train and track four classifiers, comparing them against resource size and training latency to choose the best production candidate.
+We train four classifiers. The model used for predictions is chosen by cross-validation on the training set; the test set is used only for the final report.
 
-### Benchmarks (Stratified 20% Test Holdout):
+### Model selection (5-fold cross-validation on the training set, F1)
 
-| Model | Accuracy | Precision | Recall | F1 Score | ROC-AUC | Size on Disk | Training Time |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Baseline Model** | 57.19% | 0.00% | 0.00% | 0.00% | 0.5000 | 1 KB | 0.05s |
-| **Logistic Regression** | 94.70% | 97.33% | 90.08% | 93.57% | 0.9797 | 1.5 KB | 1.12s |
-| **Random Forest** | 96.38% | **98.05%** | 93.40% | 95.67% | 0.9866 | 6.5 MB | 4.85s |
-| **XGBoost Classifier** | **96.38%** | 97.72% | **93.74%** | **95.69%** | **0.9867** | **203 KB** | **3.24s** |
+| Model | CV F1 (mean ± std) |
+| :--- | :---: |
+| Logistic Regression | 0.9373 ± 0.0012 |
+| **Random Forest** | **0.9586 ± 0.0007** ← selected |
+| XGBoost | 0.9584 ± 0.0009 |
+
+### Final results on the held-out test set (20%, 47,074 URLs)
+
+| Model | Accuracy | Precision | Recall | F1 Score | ROC-AUC | Size on Disk |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Baseline (most frequent) | 57.29% | 0.00% | 0.00% | 0.00% | 0.5000 | 1 KB |
+| Logistic Regression | 94.66% | 97.46% | 89.84% | 93.50% | 0.9803 | 1.5 KB |
+| **Random Forest** | **96.55%** | **98.08%** | 93.74% | **95.86%** | 0.9875 | 6.3 MB |
+| XGBoost | 96.51% | 97.66% | **94.08%** | 95.83% | **0.9876** | 200 KB |
+
+Random Forest and XGBoost are practically equal (the difference is within CV noise). XGBoost is ~30x smaller, so it would be the better choice where model size matters.
 
 For detailed training parameters and logs, read [benchmark_summary.md](reports/experiments/benchmark_summary.md).
 
@@ -84,21 +109,21 @@ For detailed training parameters and logs, read [benchmark_summary.md](reports/e
 All evaluation visuals are programmatically updated inside `assets/plots/` on every execution of `main.py --evaluate`.
 
 ### 1. Performance Summary
-The model comparison chart illustrates that tree-based classifiers significantly outperform linear models on F1-score and Recall, with XGBoost achieving the best balance.
+Tree-based models outperform Logistic Regression mainly on Recall (93.7–94.1% vs 89.8%).
 
 ![Model Comparison](assets/plots/model_comparison.png)
 
 ### 2. ROC and Precision-Recall Curves
-The high Area Under the ROC Curve (0.9867) and high Average Precision (0.9859) show that our models maintain exceptional discriminative performance under varying alert thresholds.
+Random Forest reaches ROC-AUC 0.9875 and Average Precision 0.9882 on the test set.
 
 | ROC Curves | Precision-Recall Curves |
 | :---: | :---: |
 | ![ROC Curve](assets/plots/roc_curve_comparison.png) | ![PR Curve](assets/plots/precision_recall_curve.png) |
 
-### 3. Confusion Matrix (Selected XGBoost Model)
-Out of 47,159 test samples, the XGBoost model has only **463 false positives** (0.98% false alarm rate) and **1,264 false negatives**.
+### 3. Confusion Matrix (selected Random Forest model)
+Out of 47,074 test URLs the model produces **368 false positives** (1.36% of legitimate URLs flagged) and **1,258 false negatives** (6.3% of phishing URLs missed).
 
-![XGBoost CM](assets/plots/confusion_matrix_xgboost.png)
+![Random Forest CM](assets/plots/confusion_matrix_random_forest.png)
 
 ---
 
@@ -108,10 +133,35 @@ To prevent "black box" machine learning models in security systems, we calculate
 
 ![Permutation Importance](assets/plots/permutation_importance_comparison.png)
 
-### Key Findings:
-1. **URL Length (`url_length`):** The single most descriptive feature. Phishing URLs are significantly longer than safe links because they pack brand names, verification codes, and tracking parameters.
-2. **HTTPS Protocol (`is_https`):** Legitimate websites are almost universally served over HTTPS. Insecure HTTP is a strong sign of threat activity.
-3. **Subdomains & Dots (`qty_dots`):** Attackers leverage multi-layered subdomains to mimic secure infrastructure (e.g. `https://login.paypal.com.secure-update.net/`).
+### Key Findings (Random Forest, permutation importance):
+1. **HTTPS (`is_https`):** The strongest feature. In this dataset every legitimate URL uses HTTPS, so plain HTTP almost always means phishing. In real traffic this is much weaker: most phishing sites today also use HTTPS.
+2. **URL Length (`url_length`) and digits (`qty_digits`):** Phishing URLs are longer and contain more digits (random IDs, tracking parameters).
+3. **Subdomains (`qty_subdomains`):** Attackers use multi-level subdomains to imitate real brands (e.g. `https://login.paypal.com.secure-update.net/`).
+
+## 🚩 Known false positives
+
+Because of the dataset bias, the model flags legitimate URLs that have a path:
+
+| URL | Prediction | Phishing score |
+| :--- | :---: | :---: |
+| `https://www.wikipedia.org` | LEGITIMATE | 2.0% |
+| `https://en.wikipedia.org/wiki/Phishing` | LEGITIMATE | 15.2% |
+| `https://accounts.google.com/signin/v2/identifier` | **PHISHING** ❌ | 93.3% |
+| `https://github.com/limpyf/phishing-url-detector` | **PHISHING** ❌ | 99.9% |
+| `https://paypal-security-login.com` | PHISHING ✅ | 100.0% |
+| `http://192.168.1.1/login.php` | PHISHING ✅ | 100.0% |
+
+Improving this needs legitimate URLs with paths in the training data (e.g. internal pages of popular sites) — planned as future work.
+
+---
+
+## 🧪 Tests
+
+```bash
+python -m pytest
+```
+
+Unit tests cover feature extraction (IP detection, HTTPS, subdomains, keywords, bad input) and data cleaning (duplicates, label inversion).
 
 ---
 
@@ -138,7 +188,7 @@ To prevent "black box" machine learning models in security systems, we calculate
    ```
 
 4. **Add the dataset:**
-   Place the raw dataset `PhiUSIIL_Phishing_URL_Dataset.csv` inside `data/raw/`. (See [REPRODUCIBILITY.md](REPRODUCIBILITY.md) for download links).
+   Download `PhiUSIIL_Phishing_URL_Dataset.csv` from [UCI](https://archive.ics.uci.edu/dataset/967/phiusiil+phishing+url+dataset) and place it inside `data/raw/`.
 
 ---
 
@@ -147,7 +197,7 @@ To prevent "black box" machine learning models in security systems, we calculate
 The unified entry script `main.py` is the interface for pipeline operations:
 
 ### 1. Preprocess and Train All Models
-Runs cleaning, extracts features, performs stratified split, fits numerical scaler, fits all 4 classifiers, and serializes the best candidate:
+Runs cleaning, extracts features, performs stratified split, fits the scaler, trains all 4 classifiers, selects the best one by cross-validation and evaluates on the test set:
 ```bash
 python main.py --train
 ```
@@ -159,7 +209,7 @@ python main.py --evaluate
 ```
 
 ### 3. Live URL Prediction
-Predicts the classification of a live URL using the serialized best model (`best_model.joblib`):
+Classifies a URL string using the saved best model (`best_model.joblib`). The URL is **not** visited:
 ```bash
 python main.py --predict "https://paypal-security-login.com"
 ```
@@ -173,11 +223,12 @@ Target URL: https://paypal-security-login.com
 
 Prediction: PHISHING
 
-Confidence: 99.9%
+Phishing probability (model score): 100.0%
 
 Detected indicators:
  ✓ contains_login
  ✓ multiple_hyphens (2 hyphens)
- ✓ insecure_protocol (HTTP)
 ============================================================
 ```
+
+> The probability is the raw model score, not a calibrated guarantee.
