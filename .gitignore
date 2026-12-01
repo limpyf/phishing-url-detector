@@ -10,6 +10,8 @@ data/**/*.csv
 data/**/*.parquet
 models/*.joblib
 models/*.pkl
+models/*.txt
+.pytest_cache/
 
 .DS_Store
 Thumbs.db
