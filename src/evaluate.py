@@ -14,7 +14,7 @@ from sklearn.metrics import (
 )
 from sklearn.inspection import permutation_importance
 
-from utils import PROCESSED_DATA_DIR, MODELS_DIR, PLOTS_DIR
+from src.utils import PROCESSED_DATA_DIR, MODELS_DIR, PLOTS_DIR
 
 sns.set_theme(style="whitegrid")
 plt.rcParams.update({
@@ -66,10 +66,6 @@ def evaluate_models():
     pr_curves_data = {}
     feature_importances = {}
     
-    best_name = None
-    best_auc = -1.0
-    best_model_obj = None
-    
     for name, model in models.items():
         print(f"Evaluating {name.upper()}...")
 
@@ -92,11 +88,6 @@ def evaluate_models():
         except Exception:
             auc = 0.5
 
-        if name != "baseline" and auc > best_auc:
-            best_auc = auc
-            best_name = name
-            best_model_obj = model
-            
         results.append({
             "Model": name.upper().replace("_", " "),
             "Accuracy": f"{acc:.4f}",
@@ -121,9 +112,7 @@ def evaluate_models():
 
         plot_confusion_matrix(y_test, y_pred, name)
 
-        if name == "random_forest":
-            feature_importances[name] = model.feature_importances_
-        elif name == "xgboost":
+        if name in ("random_forest", "xgboost"):
             feature_importances[name] = model.feature_importances_
 
     results_df = pd.DataFrame(results)
@@ -132,16 +121,15 @@ def evaluate_models():
 
     md_table = results_df.to_markdown(index=False)
     results_path = os.path.join(PROCESSED_DATA_DIR, "evaluation_results.md")
-    with open(results_path, "w") as f:
+    with open(results_path, "w", encoding="utf-8") as f:
         f.write("# Model Evaluation Results\n\n")
         f.write(md_table)
     print(f"\nSaved comparison table to {results_path}")
 
-    if best_model_obj is not None:
-        best_model_path = os.path.join(MODELS_DIR, "best_model.joblib")
-        joblib.dump(best_model_obj, best_model_path)
-        print(f"Best Model Selected: {best_name.upper().replace('_', ' ')} (ROC-AUC: {best_auc:.4f})")
-        print(f"Saved best model to {best_model_path}")
+    best_name_path = os.path.join(MODELS_DIR, "best_model_name.txt")
+    if os.path.exists(best_name_path):
+        with open(best_name_path, encoding="utf-8") as f:
+            print(f"Model used for prediction (chosen by cross-validation): {f.read().strip().upper()}")
 
     plot_roc_curves(roc_curves_data)
     plot_pr_curves(pr_curves_data)
@@ -253,7 +241,6 @@ def plot_feature_importances(importances_dict, feature_names):
             'Importance': top_importances
         })
 
-        colors = [COLORS[name]] * 15
         base_color = COLORS[name]
         
         sns.barplot(
