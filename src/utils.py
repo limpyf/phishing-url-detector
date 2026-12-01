@@ -22,6 +22,4 @@ def setup_directories():
     ]
 
     for d in dirs:
-        if not os.path.exists(d):
-            os.makedirs(d)
-            print(f"Created directory: {d}")
+        os.makedirs(d, exist_ok=True)

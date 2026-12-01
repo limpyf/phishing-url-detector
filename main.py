@@ -1,8 +1,5 @@
-import os
 import sys
 import argparse
-
-sys.path.append(os.path.join(os.path.dirname(__file__), "src"))
 
 from src.utils import setup_directories
 from src.preprocessing import preprocess_and_save
@@ -19,7 +16,7 @@ def main():
     group.add_argument(
         "--train", 
         action="store_true", 
-        help="Run preprocessing, train all models, evaluate, and save the best model."
+        help="Run preprocessing, train all models, choose the best one by cross-validation, and evaluate on the test set."
     )
     group.add_argument(
         "--evaluate", 
@@ -41,15 +38,23 @@ def main():
         print("\n" + "=" * 60)
         print("PHASE 1 - DATA PREPROCESSING")
         print("=" * 60)
-        preprocess_and_save()
-        
+        try:
+            preprocess_and_save()
+        except FileNotFoundError as e:
+            print(f"\nERROR: {e}")
+            sys.exit(1)
+
         print("\n" + "=" * 60)
         print("PHASE 2 - MODEL TRAINING")
         print("=" * 60)
-        train_and_save_models()
-        
+        try:
+            train_and_save_models()
+        except FileNotFoundError as e:
+            print(f"\nERROR: {e}")
+            sys.exit(1)
+
         print("\n" + "=" * 60)
-        print("PHASE 3 - EVALUATION, VISUALIZATION, and BEST MODEL SELECTION")
+        print("PHASE 3 - EVALUATION ON TEST SET AND VISUALIZATION")
         print("=" * 60)
         evaluate_models()
         print("\nTraining and pipeline execution completed successfully.")
@@ -64,6 +69,7 @@ def main():
         except FileNotFoundError as e:
             print(f"\nERROR: {e}")
             print("Please run with --train first to build features and train models.")
+            sys.exit(1)
             
     elif args.predict:
         url = args.predict
